@@ -1,3 +1,4 @@
+import { bookedCny } from './payment-fx.js';
 import { MS_PER_DAY, getCurrentTimeInTimezone, getDaysBetween, getTimezoneDateParts } from './time.js';
 
 const CATEGORY_SEPARATOR_REGEX = /[\/，,\s]+/;
@@ -7,6 +8,7 @@ const CATEGORY_SEPARATOR_REGEX = /[\/，,\s]+/;
 const FALLBACK_RATES = {
   'CNY': 1,
   'USD': 0.1389,
+  'CAD': 0.19,
   'HKD': 1.087,
   'TWD': 4.545,
   'JPY': 21.28,
@@ -78,7 +80,7 @@ function convertToCNY(amount, currency, rates) {
   const code = String(currency || 'CNY').trim().toUpperCase();
   if (code === 'CNY') return num;
   const rate = rates && rates[code];
-  if (!Number.isFinite(rate) || rate <= 0) return num;
+  if (!Number.isFinite(rate) || rate <= 0) return null;
   return num / rate;
 }
 
@@ -97,7 +99,7 @@ function calculateMonthlyExpense(subscriptions, timezone, rates) {
       if (Number.isNaN(paymentDate.getTime())) return;
       const paymentParts = getTimezoneDateParts(paymentDate, timezone);
       if (paymentParts.year === currentYear && paymentParts.month === currentMonth) {
-        amount += convertToCNY(payment.amount, payment.currency || sub.currency, rates);
+        amount += (bookedCny(payment, sub.currency) ?? 0);
       }
     });
   });
@@ -113,7 +115,7 @@ function calculateMonthlyExpense(subscriptions, timezone, rates) {
       if (Number.isNaN(paymentDate.getTime())) return;
       const paymentParts = getTimezoneDateParts(paymentDate, timezone);
       if (paymentParts.year === lastMonthYear && paymentParts.month === lastMonth) {
-        lastMonthAmount += convertToCNY(payment.amount, payment.currency || sub.currency, rates);
+        lastMonthAmount += (bookedCny(payment, sub.currency) ?? 0);
       }
     });
   });
@@ -145,7 +147,7 @@ function calculateYearlyExpense(subscriptions, timezone, rates) {
       if (Number.isNaN(paymentDate.getTime())) return;
       const paymentParts = getTimezoneDateParts(paymentDate, timezone);
       if (paymentParts.year === currentYear) {
-        amount += convertToCNY(payment.amount, payment.currency || sub.currency, rates);
+        amount += (bookedCny(payment, sub.currency) ?? 0);
       }
     });
   });
@@ -219,7 +221,7 @@ function getExpenseByType(subscriptions, timezone, rates) {
       const paymentParts = getTimezoneDateParts(paymentDate, timezone);
       if (paymentParts.year === currentYear) {
         const type = sub.customType || '未分类';
-        const amountCNY = convertToCNY(payment.amount, payment.currency || sub.currency, rates);
+        const amountCNY = (bookedCny(payment, sub.currency) ?? 0);
         typeMap[type] = (typeMap[type] || 0) + amountCNY;
         total += amountCNY;
       }
@@ -254,7 +256,7 @@ function getExpenseByCategory(subscriptions, timezone, rates) {
           ? String(sub.category).split(CATEGORY_SEPARATOR_REGEX).map(c => c.trim()).filter(Boolean)
           : [];
         const categories = split.length > 0 ? split : ['未分类'];
-        const amountCNY = convertToCNY(payment.amount, payment.currency || sub.currency, rates);
+        const amountCNY = (bookedCny(payment, sub.currency) ?? 0);
 
         categories.forEach(category => {
           categoryMap[category] = (categoryMap[category] || 0) + amountCNY / categories.length;

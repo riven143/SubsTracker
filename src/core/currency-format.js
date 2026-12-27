@@ -19,6 +19,7 @@
 export const CURRENCY_SYMBOLS = {
   CNY: '¥',
   USD: '$',
+  CAD: 'CA$',
   HKD: 'HK$',
   TWD: 'NT$',
   JPY: 'JP¥',

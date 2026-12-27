@@ -1,3 +1,5 @@
+import { formatDateInputInTimezone } from '../core/time.js';
+import { lockPayment } from '../core/payment-fx.js';
 // 注：本文件暂不启用 // @ts-check，因 lunar 库返回类型分支较多，类型清理推迟到后续 Task。
 /**
  * 订阅业务层
@@ -266,7 +268,8 @@ async function createSubscription(subscription, env) {
     const normalizedCategory =
       typeof subscription.category === 'string' ? subscription.category.trim() : '';
 
-    const initialPaymentDate = normalizedStartDate || now.utc.toISOString();
+    const initialPaymentDate = parseOptionalDateInTimezone(subscription.initialPaidOn, timezone)?.toISOString()
+      || normalizedStartDate || now.utc.toISOString();
     const newSubscription = {
       id: crypto.randomUUID(),
       name: String(subscription.name).trim(),
@@ -287,7 +290,7 @@ async function createSubscription(subscription, env) {
       currency: subscription.currency || 'CNY',
       lastPaymentDate: initialPaymentDate,
       paymentHistory:
-        normalizedAmount !== null
+        normalizedAmount !== null && subscription.recordInitial !== false
           ? [
               {
                 id: crypto.randomUUID(),
@@ -307,6 +310,9 @@ async function createSubscription(subscription, env) {
       createdAt: new Date().toISOString()
     };
 
+    if (newSubscription.paymentHistory.length) {
+      newSubscription.paymentHistory[0] = await lockPayment(newSubscription.paymentHistory[0], timezone, subscription.actualCny);
+    }
     await subRepo.save(env, newSubscription);
     if (newSubscription.category) await addCategory(env, newSubscription.category);
 
@@ -430,19 +436,10 @@ async function updateSubscription(id, subscription, env) {
     let paymentHistory = [...(existing.paymentHistory || [])];
 
     const hasInitialPayment = paymentHistory.some((p) => p && p.type === 'initial');
-    const amountChanged =
-      newAmount !== existing.amount ||
-      (subscription.currency !== undefined && subscription.currency !== existing.currency);
-
-    if (amountChanged && hasInitialPayment) {
-      const idx = paymentHistory.findIndex((p) => p && p.type === 'initial');
-      paymentHistory[idx] = {
-        ...paymentHistory[idx],
-        amount: newAmount,
-        currency: subscription.currency || existing.currency || 'CNY'
-      };
-    } else if (!hasInitialPayment && typeof newAmount === 'number' && newAmount > 0) {
-      const initialDate = existing.startDate || existing.createdAt || new Date().toISOString();
+    // A renewal quote is independent of any completed payment.
+    if (!hasInitialPayment && subscription.recordInitial === true && typeof newAmount === 'number' && newAmount > 0) {
+      const initialDate = parseOptionalDateInTimezone(subscription.initialPaidOn, timezone)?.toISOString()
+        || incomingStartDate?.toISOString() || existing.startDate || existing.createdAt || new Date().toISOString();
       paymentHistory.unshift({
         id: crypto.randomUUID(),
         date: initialDate,
@@ -453,6 +450,7 @@ async function updateSubscription(id, subscription, env) {
         periodStart: existing.startDate || initialDate,
         periodEnd: existing.expiryDate || initialDate
       });
+      paymentHistory[0] = await lockPayment(paymentHistory[0], timezone, subscription.actualCny);
     }
 
     const resolvedStartDate =
@@ -497,7 +495,7 @@ async function updateSubscription(id, subscription, env) {
       amount: newAmount,
       currency: subscription.currency || existing.currency || 'CNY',
       lastPaymentDate:
-        existing.lastPaymentDate ||
+        paymentHistory.at(-1)?.date || existing.lastPaymentDate ||
         existing.startDate ||
         existing.createdAt ||
         now.utc.toISOString(),
@@ -650,7 +648,7 @@ async function manualRenewSubscription(id, env, options = {}) {
     };
 
     const paymentHistoryLimit = config.PAYMENT_HISTORY_LIMIT || 100;
-    const paymentHistory = [...(subscription.paymentHistory || []), paymentRecord];
+    const paymentHistory = [...(subscription.paymentHistory || []), await lockPayment(paymentRecord, timezone, options.actualCny)];
     const trimmedPaymentHistory = trimPaymentHistory(paymentHistory, paymentHistoryLimit);
 
     const updated = {
@@ -753,6 +751,7 @@ async function updatePaymentRecord(subscriptionId, paymentId, paymentData, env) 
 
     const normalizedPaymentDate = parseOptionalDateInTimezone(paymentData.date, timezone);
 
+    const original = paymentHistory[paymentIndex];
     paymentHistory[paymentIndex] = {
       ...paymentHistory[paymentIndex],
       date: normalizedPaymentDate ? normalizedPaymentDate.toISOString() : paymentHistory[paymentIndex].date,
@@ -766,6 +765,18 @@ async function updatePaymentRecord(subscriptionId, paymentId, paymentData, env) 
       note: paymentData.note !== undefined ? paymentData.note : paymentHistory[paymentIndex].note
     };
 
+    const edited = paymentHistory[paymentIndex];
+    const actual = paymentData.actualCny === undefined && original.rateSource === 'manual'
+      ? original.amountCny : paymentData.actualCny;
+    const sameDay = formatDateInputInTimezone(edited.date, timezone) === formatDateInputInTimezone(original.date, timezone);
+    if (sameDay) edited.date = original.date;
+    const changed = !sameDay || edited.amount !== original.amount ||
+      edited.currency !== original.currency || (actual == null || actual === ''
+        ? original.rateSource === 'manual'
+        : original.rateSource !== 'manual' || Number(actual) !== original.amountCny);
+    if (changed || original.amountCny == null) {
+      paymentHistory[paymentIndex] = await lockPayment(edited, timezone, actual);
+    }
     const sortedPayments = [...paymentHistory].sort(
       (a, b) => Number(new Date(b.date)) - Number(new Date(a.date))
     );

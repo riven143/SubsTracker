@@ -467,7 +467,7 @@ function autoRenew(sub, now, timezone, config) {
 
   const paymentRecord = {
     id: crypto.randomUUID(),
-    date: now.toISOString(),
+    date: newStartDate.toISOString(),
     amount: sub.amount || 0,
     currency: sub.currency || 'CNY',
     type: 'auto',

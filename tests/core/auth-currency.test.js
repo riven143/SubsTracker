@@ -54,8 +54,8 @@ describe('convertToCNY', () => {
     expect(jpy).toBeLessThan(65);
   });
 
-  it('未知币种不抛错，返回原金额', () => {
-    expect(convertToCNY(5, 'XYZ', rates)).toBe(5);
+  it('未知币种不冒充人民币', () => {
+    expect(convertToCNY(5, 'XYZ', rates)).toBeNull();
   });
 
   it('非正金额返回 0', () => {
@@ -148,7 +148,7 @@ describe('支出与即将续费边界', () => {
     expect(upcoming[0].daysUntilRenewal).toBe(0);
   });
 
-  it('支付记录优先使用 payment.currency 且跳过非法日期，纯分隔符分类归入未分类', () => {
+  it('支付记录优先使用锁定人民币金额 且跳过非法日期，纯分隔符分类归入未分类', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-06-15T02:00:00.000Z'));
     const rates = { CNY: 1, USD: 0.14 };
@@ -159,7 +159,7 @@ describe('支出与即将续费边界', () => {
         currency: 'CNY',
         category: ' , / ',
         paymentHistory: [
-          { date: '2026-06-10T00:00:00.000Z', amount: 14, currency: 'USD' },
+          { date: '2026-06-10T00:00:00.000Z', amount: 14, currency: 'USD', amountCny: 100 },
           { date: 'invalid-date', amount: 999, currency: 'CNY' }
         ]
       }

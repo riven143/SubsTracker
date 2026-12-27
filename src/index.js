@@ -7,6 +7,9 @@
  *
  */
 
+import { retryPayments } from './core/payment-fx.js';
+import { getConfig } from './data/config.js';
+import * as subscriptions from './data/subscriptions.repo.js';
 import app from './app.js';
 import { ensureMigrations } from './data/migrate.js';
 import { checkExpiringSubscriptions } from './services/scheduler.js';
@@ -36,5 +39,11 @@ export default {
       new Date().toISOString()
     );
     await checkExpiringSubscriptions(env);
+    try {
+      const config = await getConfig(env);
+      await retryPayments(env, subscriptions, config.TIMEZONE || 'Asia/Shanghai');
+    } catch (err) {
+      console.error('历史汇率补录失败，下一轮重试', err);
+    }
   }
 };

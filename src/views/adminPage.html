@@ -380,7 +380,7 @@
       <div class="flex justify-between h-16">
         <div class="flex items-center flex-shrink-0">
           <div class="flex items-center">
-            <i class="fas fa-calendar-check text-indigo-600 text-2xl mr-2"></i>
+            <img src="/icons/180.png" class="tracker-logo" alt="">
             <span class="font-bold text-xl text-gray-800">订阅管理系统</span>
           </div>
           <span id="systemTimeDisplay" class="ml-4 text-base text-indigo-600 font-normal hidden md:block pt-1"></span>
@@ -567,6 +567,7 @@
                 <select id="currency" class="h-10 w-full px-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white text-sm">
                   <option value="CNY" selected>CNY (¥)</option>
                   <option value="USD">USD ($)</option>
+                  <option value="CAD">CAD (CA$) 加元</option>
                   <option value="HKD">HKD (HK$)</option>
                   <option value="TWD">TWD (NT$)</option>
                   <option value="JPY">JPY (JP¥)</option>
@@ -581,7 +582,14 @@
                   class="h-10 w-full px-3 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500" />
               </div>
             </div>
-            <p class="mt-1 text-xs text-gray-500">用于统计支出和生成仪表盘</p>
+            <p class="mt-1 text-xs text-gray-500">更改续费价格不影响已入账的历史支付。</p>
+            <div id="initialEntry" class="mt-2 text-sm">
+              <label><input type="checkbox" id="recordInitial" checked> 记录首笔付款</label>
+              <div id="initialFields" class="mt-2">
+                <label>支付日期（留空使用开始日期）<input id="initialPaidOn" type="date" class="w-full border rounded-md px-2 py-1"></label>
+                <div id="initialFx"></div>
+              </div>
+            </div>
           </div>
 
           <div>
@@ -778,6 +786,63 @@
 
   <script>
     // 统一 API 请求封装：401 自动跳转登录页
+    function fxEditor(box, currency, amount, day, actual) {
+      box.innerHTML = '<label class="block mt-2 text-sm">实际支付人民币（选填）<input type="number" min="0" step="0.01" placeholder="留空按支付日汇率折算" class="border rounded-md w-full px-2 py-2"></label><p class="text-xs text-gray-500 mt-1" aria-live="polite"></p>';
+      const input = box.querySelector('input'), tip = box.querySelector('p');
+      input.value = actual ?? '';
+      let timer, serial = 0;
+      function refresh() {
+        clearTimeout(timer);
+        const token = ++serial;
+        const code = currency(), date = day(), value = Number(amount.value);
+        box.hidden = code === 'CNY' || !(value > 0);
+        input.disabled = box.hidden;
+        if (box.hidden) return;
+        if (input.value !== '') { tip.textContent = '按实付金额入账'; return; }
+        tip.textContent = '查询支付日汇率…';
+        timer = setTimeout(async () => {
+          let q;
+          try {
+            const res = await apiFetch('/api/exchange-rate?currency='+encodeURIComponent(code)+'&date='+encodeURIComponent(date));
+            q = (await res.json()).quote;
+          } catch {}
+          if (token !== serial) return;
+          tip.textContent = q ? q.rateDate+' 参考汇率 · 1 '+code+' = '+q.rate+' CNY，约 ¥'+(value*q.rate).toFixed(2)
+            : '暂无汇率，保存后系统会自动重试，也可以填写实付金额。';
+        },350);
+      }
+      input.oninput = refresh;
+      amount.oninput = refresh;
+      refresh();
+      return refresh;
+    }
+    function initialEntry(sub) {
+      const el = id => document.getElementById(id);
+      const checkbox = el('recordInitial');
+      const existing = sub?.paymentHistory?.some(p => p.type === 'initial');
+      el('initialEntry').hidden = !!existing;
+      checkbox.checked = !sub;
+      el('initialPaidOn').value = '';
+      const update = () => {
+        el('initialFields').hidden = !checkbox.checked;
+        if (!checkbox.checked) {
+          el('initialFx').replaceChildren();
+          el('amount').oninput = el('currency').onchange = el('startDate').onchange = el('initialPaidOn').onchange = null;
+          return;
+        }
+        const refresh = fxEditor(el('initialFx'), () => el('currency').value, el('amount'),
+          () => el('initialPaidOn').value || el('startDate').value || getTodayDateStringInTimezone(globalTimezone));
+        el('currency').onchange = refresh;
+        el('initialPaidOn').onchange = refresh;
+        el('startDate').onchange = refresh;
+      };
+      checkbox.onchange = update;
+      update();
+    }
+    function readActual(id) {
+      const input = document.querySelector('#'+id+' input');
+      return !input || input.disabled || input.value === '' ? null : Number(input.value);
+    }
     async function apiFetch(url, options) {
       const response = await fetch(url, options);
       if (response.status === 401) {
@@ -1600,7 +1665,7 @@ const lunarBiz = {
 
     function getCurrencySymbol(currency) {
       const currencySymbols = {
-        'CNY': '¥', 'USD': '$', 'HKD': 'HK$', 'TWD': 'NT$',
+        'CNY': '¥', 'USD': '$', 'CAD': 'CA$', 'HKD': 'HK$', 'TWD': 'NT$',
         'JPY': 'JP¥', 'EUR': '€', 'GBP': '£', 'KRW': '₩', 'TRY': '₺'
       };
       return currencySymbols[currency] || '¥';
@@ -2163,6 +2228,12 @@ const lunarBiz = {
 
         document.body.insertAdjacentHTML('beforeend', modalHtml);
         syncBodyScrollLock();
+        const renewalBox = document.createElement('div');
+        renewalBox.id = 'renewFx';
+        const amountField = document.getElementById('renewAmount');
+        amountField.after(renewalBox);
+        const paid = document.getElementById('renewPaymentDate');
+        paid.addEventListener('change', fxEditor(renewalBox, () => currency, amountField, () => paid.value));
         document.getElementById('renewForm').dataset.subscriptionId = subscription.id;
         document.getElementById('renewForm').dataset.subscriptionData = JSON.stringify(subscription);
         updateNewExpiryPreview();
@@ -2246,6 +2317,7 @@ const lunarBiz = {
         const rawMult = parseInt(document.getElementById('renewPeriodMultiplier').value, 10);
         const options = {
             paymentDate: document.getElementById('renewPaymentDate').value,
+            actualCny: readActual('renewFx'),
             amount: parseFloat(document.getElementById('renewAmount').value) || 0,
             periodMultiplier: Math.min(120, Math.max(1, Number.isFinite(rawMult) ? rawMult : 1)),
             note: document.getElementById('renewNote').value || '手动续订'
@@ -2370,6 +2442,10 @@ const lunarBiz = {
                             <div class="flex items-center gap-3">
                                 <div class="text-right">
                                     <div class="text-lg font-bold text-gray-900">${escapeHtml(getCurrencySymbol(payment.currency || subscription.currency))}${Number(payment.amount || 0).toFixed(2)}</div>
+                                    <div class="text-xs text-gray-500">${(payment.currency || subscription.currency) === 'CNY' ? '' :
+                                      payment.amountCny == null ? '待补汇率' :
+                                      '¥'+Number(payment.amountCny).toFixed(2)+(payment.rateSource === 'manual' ? ' 实付' :
+                                        ' · '+escapeHtml(payment.rateDate || '')+' 参考汇率 '+Number(payment.rate).toFixed(4))}</div>
                                 </div>
                                 <div class="flex gap-1">
                                     <button type="button" data-action="edit-payment" data-sub-id="${safeSubId}" data-payment-id="${safePayId}"
@@ -2577,6 +2653,13 @@ const lunarBiz = {
 
         // 保存信息到表单（保留该条支付记录原始币种）
         const editForm = document.getElementById('editPaymentForm');
+        const box = document.createElement('div');
+        box.id = 'editFx';
+        const amountField = document.getElementById('editPaymentAmount');
+        amountField.after(box);
+        const paid = document.getElementById('editPaymentDate');
+        paid.addEventListener('change', fxEditor(box, () => paymentCurrency, amountField, () => paid.value,
+          payment.rateSource === 'manual' ? payment.amountCny : null));
         editForm.dataset.subscriptionId = subscription.id;
         editForm.dataset.paymentId = payment.id;
         editForm.dataset.paymentCurrency = paymentCurrency;
@@ -2596,6 +2679,7 @@ const lunarBiz = {
         const currentSubscription = subscriptionsCache.find(item => item.id === subscriptionId);
         const paymentData = {
             date: document.getElementById('editPaymentDate').value,
+            actualCny: readActual('editFx'),
             amount: parseFloat(document.getElementById('editPaymentAmount').value) || 0,
             currency: form.dataset.paymentCurrency || currentSubscription?.currency || 'CNY',
             note: document.getElementById('editPaymentNote').value
@@ -2723,6 +2807,7 @@ const lunarBiz = {
 
       const today = getTodayDateStringInTimezone(globalTimezone);
       document.getElementById('startDate').value = today;
+      initialEntry();
       document.getElementById('category').value = '';
       document.getElementById('reminderValue').value = '7';
       document.getElementById('reminderUnit').value = 'day';
@@ -2768,6 +2853,7 @@ const lunarBiz = {
         clearFieldErrors();
 
         document.getElementById('subscriptionId').value = '';
+        initialEntry({});
         document.getElementById('name').value = (subscription.name || '') + ' (副本)';
         document.getElementById('subscriptionMode').value = subscription.subscriptionMode || 'cycle';
         document.getElementById('customType').value = subscription.customType || '';
@@ -3579,6 +3665,9 @@ const lunarBiz = {
         currency: document.getElementById('currency').value, // 新增修改，表单提交时带上 currency 字段
         amount: document.getElementById('amount').value === '' ? null : parseFloat(document.getElementById('amount').value),
         isActive: document.getElementById('isActive').checked,
+        recordInitial: document.getElementById('recordInitial').checked,
+        initialPaidOn: document.getElementById('initialPaidOn').value,
+        actualCny: readActual('initialFx'),
         autoRenew: document.getElementById('autoRenew').checked,
         startDate: document.getElementById('startDate').value,
         expiryDate: document.getElementById('expiryDate').value,
@@ -3662,6 +3751,7 @@ const lunarBiz = {
           document.getElementById('category').value = subscription.category || '';
           document.getElementById('notes').value = subscription.notes || '';
           document.getElementById('amount').value = subscription.amount !== null && subscription.amount !== undefined ? subscription.amount : '';
+          initialEntry(subscription);
           document.getElementById('currency').value = subscription.currency || 'CNY';
           document.getElementById('isActive').checked = subscription.isActive !== false;
           document.getElementById('autoRenew').checked = subscription.autoRenew !== false;

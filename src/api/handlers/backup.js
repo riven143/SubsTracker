@@ -93,8 +93,8 @@ export async function handleExportBackup(request, env) {
     const reminderRules = {};
     for (const sub of subscriptions) {
       if (!sub || !sub.id) continue;
-      let rules = await remindersRepo.listForSubscription(env, sub.id);
-      if (rules.length === 0) {
+      let rules = await remindersRepo.listForSubscriptionRaw(env, sub.id);
+      if (rules === null) {
         rules = [remindersRepo.legacyFieldToRule(sub)];
       }
       reminderRules[sub.id] = rules;

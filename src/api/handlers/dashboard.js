@@ -1,3 +1,4 @@
+import { bookedCny } from '../../core/payment-fx.js';
 // 注：dashboard 业务逻辑较多，此处不启用 // @ts-check（依赖外部 currency 模块的复杂返回类型）
 /**
  * 仪表盘统计 handler
@@ -10,7 +11,6 @@
  */
 import { getAllSubscriptions } from '../../data/subscriptions.js';
 import {
-  getDynamicRates,
   calculateMonthlyExpense,
   calculateYearlyExpense,
   getRecentPayments,
@@ -101,13 +101,14 @@ async function handleDashboardStats(env, config) {
       console.error('读取调度日志失败:', error);
     }
 
-    const rates = await getDynamicRates(env);
-    const monthlyExpense = calculateMonthlyExpense(subscriptions, timezone, rates);
-    const yearlyExpense = calculateYearlyExpense(subscriptions, timezone, rates);
+    const pendingCount = subscriptions.reduce((sum,s) => sum + (s.paymentHistory || [])
+      .filter(p => p?.amount > 0 && bookedCny(p, s.currency) === null).length, 0);
+    const monthlyExpense = calculateMonthlyExpense(subscriptions, timezone);
+    const yearlyExpense = calculateYearlyExpense(subscriptions, timezone);
     const recentPayments = getRecentPayments(subscriptions, timezone);
     const upcomingRenewals = getUpcomingRenewals(subscriptions, timezone);
-    const expenseByType = getExpenseByType(subscriptions, timezone, rates);
-    const expenseByCategory = getExpenseByCategory(subscriptions, timezone, rates);
+    const expenseByType = getExpenseByType(subscriptions, timezone);
+    const expenseByCategory = getExpenseByCategory(subscriptions, timezone);
 
     const activeSubscriptions = subscriptions.filter((s) => s.isActive);
     const now = getCurrentTimeInTimezone(timezone);
@@ -123,6 +124,7 @@ async function handleDashboardStats(env, config) {
       JSON.stringify({
         success: true,
         data: {
+          pendingCount,
           monthlyExpense,
           yearlyExpense,
           activeSubscriptions: {

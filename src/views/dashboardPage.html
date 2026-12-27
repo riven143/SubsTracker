@@ -82,7 +82,7 @@
       <div class="flex justify-between h-16">
         <div class="flex items-center flex-shrink-0">
           <div class="flex items-center">
-            <i class="fas fa-calendar-check text-indigo-600 text-2xl mr-2"></i>
+            <img src="/icons/180.png" class="tracker-logo" alt="">
             <span class="font-bold text-xl text-gray-800">订阅管理系统</span>
           </div>
           <span id="systemTimeDisplay" class="ml-4 text-base text-indigo-600 font-normal hidden md:block pt-1"></span>
@@ -139,7 +139,7 @@
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
     <div class="mb-6">
       <h2 class="text-2xl font-bold text-gray-800">📊 仪表盘</h2>
-      <p class="text-sm text-gray-500 mt-1">订阅费用和活动概览（统计金额已折合为 CNY）</p>
+      <p class="text-sm text-gray-500 mt-1">支付日折算为人民币，优先使用实际支付金额<span id="pendingFx" class="text-amber-600"></span></p>
     </div>
 
     <div class="bg-white rounded-lg shadow-md overflow-hidden mb-6">
@@ -279,7 +279,7 @@
 
     // 定义货币符号映射（与 src/core/currency-format.js 保持一致）
     const currencySymbols = {
-      'CNY': '¥', 'USD': '$', 'HKD': 'HK$', 'TWD': 'NT$',
+      'CNY': '¥', 'USD': '$', 'CAD': 'CA$', 'HKD': 'HK$', 'TWD': 'NT$',
       'JPY': 'JP¥', 'EUR': '€', 'GBP': '£', 'KRW': '₩', 'TRY': '₺'
     };
     function getSymbol(currency) {
@@ -425,6 +425,8 @@
           ? data.monthlyExpense.trendDirection
           : 'flat';
         const trendIcon = trendDir === 'up' ? 'up' : trendDir === 'down' ? 'down' : 'right';
+        document.getElementById('pendingFx').textContent = data.pendingCount
+          ? ' · '+data.pendingCount+' 笔待补汇率，暂未计入' : '';
         document.getElementById('statsGrid').innerHTML=`
           <div class="stat-card">
             <div class="stat-card-header">月度支出 (CNY)</div>

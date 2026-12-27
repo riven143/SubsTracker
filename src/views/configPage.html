@@ -82,7 +82,7 @@
       <div class="flex justify-between h-16">
         <div class="flex items-center flex-shrink-0">
           <div class="flex items-center">
-            <i class="fas fa-calendar-check text-indigo-600 text-2xl mr-2"></i>
+            <img src="/icons/180.png" class="tracker-logo" alt="">
             <span class="font-bold text-xl text-gray-800">订阅管理系统</span>
           </div>
           <span id="systemTimeDisplay" class="ml-4 text-base text-indigo-600 font-normal hidden md:block pt-1"></span>
@@ -745,6 +745,8 @@
               <span class="ml-2">包含通知渠道密钥（Token / API Key 等，不含管理员密码）</span>
             </label>
             <p class="text-xs text-yellow-700 mb-3">勾选后请妥善保管 JSON 文件，勿上传公开仓库。</p>
+            <button type="button" id="showSubBackup" class="border rounded px-3 py-2 text-sm mb-2">预览订阅备份（不含系统配置）</button>
+            <textarea id="subBackup" readonly hidden rows="6" aria-label="订阅备份预览" class="w-full border rounded p-2 text-xs mb-2"></textarea>
             <button type="button" id="exportBackupBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
               <i class="fas fa-file-download mr-2"></i>下载备份 JSON
             </button>
@@ -1736,6 +1738,17 @@
     // 备份导出 / 导入恢复
     // ───────────────────────────────────────────────────────
     (function () {
+      document.getElementById('showSubBackup').onclick = async function() {
+        const box = document.getElementById('subBackup');
+        if (!box.hidden) { box.value = ''; box.hidden = true; return; }
+        try {
+          const res = await apiFetch('/api/backup?includeSecrets=0');
+          if (!res.ok) throw new Error();
+          const {format,version,exportedAt,categories,subscriptions,reminderRules} = await res.json();
+          box.value = JSON.stringify({format,version,exportedAt,categories,subscriptions,reminderRules});
+          box.hidden = false;
+        } catch { showToast('订阅备份读取失败', 'error'); }
+      };
       const exportBtn = document.getElementById('exportBackupBtn');
       const importBtn = document.getElementById('importBackupBtn');
       if (!exportBtn || !importBtn) return;

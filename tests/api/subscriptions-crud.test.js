@@ -284,3 +284,28 @@ describe('订阅 CRUD', () => {
     expect(await subRepo.getById(env, subscription.id)).not.toBeNull();
   });
 });
+
+it('keeps muted reminders on backup and locks the first payment separately from renewal pricing',async () => {
+  const headers = { Cookie: await loginCookie(), 'Content-Type':'application/json' };
+  const body = {name:'Example', amount:12, currency:'CAD', actualCny:65.08,
+    initialPaidOn:'2025-01-31', expiryDate:'2030-05-01', periodValue:1, periodUnit:'month',
+    autoRenew:false, reminderRules:[]};
+  const created = await app.request('/api/subscriptions',{method:'POST',headers,body:JSON.stringify(body)},env);
+  const {subscription} = await created.json();
+  expect(subscription.paymentHistory[0]).toMatchObject({paymentDay:'2025-01-31',amountCny:65.08,rateSource:'manual'});
+  const saved = await app.request('/api/subscriptions/'+subscription.id,
+    {method:'PUT',headers,body:JSON.stringify({...body,amount:20,recordInitial:false})},env);
+  expect(saved.status).toBe(200);
+  const backup = await (await app.request('/api/backup',{headers},env)).json();
+  expect(backup.reminderRules[subscription.id]).toEqual([]);
+  expect(backup.subscriptions.find(s=>s.id===subscription.id).paymentHistory).toEqual(subscription.paymentHistory);
+});
+
+it('serves the mobile icons without authentication',async () => {
+  const manifest = await (await app.request('/manifest.webmanifest',{},env)).json();
+  for (const {src} of manifest.icons) {
+    const res = await app.request(src,{},env);
+    expect(res.headers.get('content-type')).toContain('image/png');
+    expect([...new Uint8Array(await res.arrayBuffer()).slice(0,4)]).toEqual([137,80,78,71]);
+  }
+});

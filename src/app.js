@@ -14,6 +14,7 @@
  *
  */
 
+import { icons } from './views/icons.js';
 import { Hono } from 'hono';
 
 import { handleApiRequest } from './api/router.js';
@@ -28,6 +29,19 @@ import { ensureMigrations } from './data/migrate.js';
 
 /** @type {Hono<{ Bindings: Bindings }>} */
 const app = new Hono();
+
+app.get('/icons/:file', c => {
+  const size = /^(32|180|192|512)\.png$/.exec(c.req.param('file'))?.[1];
+  if (!size) return c.notFound();
+  const bytes = Uint8Array.from(atob(icons[size]), ch => ch.charCodeAt(0));
+  return c.body(bytes, 200, { 'Content-Type': 'image/png', 'Cache-Control': 'public,max-age=86400' });
+});
+app.get('/favicon.ico', c => c.redirect('/icons/32.png'));
+app.get('/manifest.webmanifest', c => c.json({
+  name: '订阅管理系统', short_name: '订阅管理', start_url: '/admin', scope: '/',
+  display: 'standalone', theme_color: '#5540ed', background_color: '#f8fafc',
+  icons: [192,512].map(n => ({ src: '/icons/' + n + '.png', sizes: n + 'x' + n, type: 'image/png' }))
+}, 200, { 'Content-Type': 'application/manifest+json' }));
 
 // ─────────────────────────────────────────────────────────────
 // 全局中间件：迁移检查 + 基础安全响应头

@@ -1,3 +1,5 @@
+import { quote } from '../core/payment-fx.js';
+import { getTodayDateStringInTimezone } from '../core/time.js';
 import { handleLogin, handleLogout, getUserFromRequest } from './handlers/auth.js';
 import { handleGetConfig, handleUpdateConfig } from './handlers/config.js';
 import { handleDashboardStats } from './handlers/dashboard.js';
@@ -34,6 +36,13 @@ async function handleApiRequest(request, env) {
       JSON.stringify({ success: false, message: '未授权访问' }),
       { status: 401, headers: { 'Content-Type': 'application/json' } }
     );
+  }
+
+  if (path === '/exchange-rate' && method === 'GET') {
+    const day = url.searchParams.get('date') || '';
+    const code = url.searchParams.get('currency') || '';
+    const today = getTodayDateStringInTimezone(config.TIMEZONE || 'Asia/Shanghai');
+    return Response.json({ quote: await quote(day, code, today) });
   }
 
   if (path === '/config') {
